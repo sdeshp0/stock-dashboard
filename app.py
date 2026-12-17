@@ -25,7 +25,10 @@ from signals.universes import COUNTRY_ETFS, SECTOR_ETFS
 
 st.set_page_config(page_title="S&P 500 Signal Dashboard", page_icon="📈", layout="wide")
 st.title("📈 S&P 500 Signal Dashboard")
-st.caption("Technical-indicator screener")
+st.caption("Technical-indicator screener · Data sources: S&P 500 constituents from "
+           "[Wikipedia](https://en.wikipedia.org/wiki/List_of_S%26P_500_companies), prices and "
+           "earnings dates from [Yahoo Finance](https://finance.yahoo.com/) via "
+           "[yfinance](https://github.com/ranaroussi/yfinance).")
 
 PERIODS = {"6 months": "6mo", "1 year": "1y", "2 years": "2y", "5 years": "5y",
           "10 years": "10y", "Max": "max"}
