@@ -516,4 +516,9 @@ trigger a redeploy either; a running app picks it up within the hour.
 
 ## License
 
-For personal/educational use.
+The code in this repository is released under the [MIT License](LICENSE).
+
+This covers the code only. Market data pulled from Yahoo Finance (including the
+cached snapshot under `data/`) and the S&P 500 constituent list from Wikipedia
+remain subject to those sources' own terms. This project is not affiliated with
+Yahoo, and nothing in it is investment advice.
