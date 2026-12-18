@@ -8,6 +8,9 @@ ATR_WINDOW = 14
 ATR_SIGNAL_WINDOW = 20  # ATR's own moving average, for a volatility-expansion cross
 SR_WINDOW = 20     # support/resistance lookback (Donchian-style channel)
 VWAP_WINDOW = 20   # rolling VWAP window (daily bars only -> approximation, not intraday VWAP)
+RS_WINDOW = 50     # relative strength vs SPY: breakout channel (prior N-day RS high/low)
+RS_MA_WINDOW = 50  # relative strength vs SPY: moving average of the RS line
+RS_RET_WINDOW = 63 # relative strength vs SPY: outperformance window for the 'RS 3M %' column
 
 
 def rsi(close: pd.Series, n: int = 14) -> pd.Series:
@@ -87,8 +90,54 @@ def heikin_ashi(df: pd.DataFrame) -> pd.DataFrame:
     }, index=df.index)
 
 
-def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
-    """df: OHLCV indexed by date. Returns a copy with indicator columns added."""
+def relative_strength(close: pd.Series, benchmark_close: pd.Series | None,
+                      window: int = RS_WINDOW, ma: int = RS_MA_WINDOW) -> pd.DataFrame:
+    """Relative strength of `close` vs. `benchmark_close` (SPY), the ratio of the two
+    closes matched day by day. A rising line means the stock is beating the benchmark,
+    a falling one that it's lagging, whatever the market itself is doing.
+
+    Columns:
+    - RS: the ratio rescaled to 100 on its first valid day (the scale only; shape and
+      signals are unchanged by it)
+    - RS_MA: `ma`-day SMA of RS
+    - RS_High / RS_Low: highest / lowest RS of the previous `window` days (today's own
+      value excluded, like Support/Resistance, so a close above it is a real breakout)
+    - RS_x: +1 on a day RS closes above RS_High (breakout up: a new `window`-day RS
+      high), -1 on a day it closes below RS_Low (breakdown), else 0
+    - RS_MA_x: +1 / -1 when RS crosses above / below RS_MA
+
+    The benchmark is matched to the stock's own dates; a day the benchmark lacks is NaN
+    (not carried forward). No benchmark -> every column NaN, the signals 0.
+    """
+    idx = close.index
+    if benchmark_close is None or len(benchmark_close) == 0:
+        nan = pd.Series(np.nan, index=idx)
+        return pd.DataFrame({"RS": nan, "RS_MA": nan, "RS_High": nan, "RS_Low": nan,
+                             "RS_x": 0, "RS_MA_x": 0}, index=idx)
+    bench = benchmark_close.reindex(idx)
+    ratio = close / bench.where(bench > 0)
+    first = ratio.first_valid_index()
+    rs = ratio / ratio.loc[first] * 100 if first is not None else ratio
+    # Rounded (RS is ~100-scale, so 8 decimals is far below anything meaningful) so float
+    # noise in a ratio that's really flat can't read as a new high or an MA cross.
+    rs = rs.round(8)
+    rs_ma = rs.rolling(ma).mean().round(8)
+    prior = rs.shift(1)
+    rs_high = prior.rolling(window).max()
+    rs_low = prior.rolling(window).min()
+    # Every day RS closes at a new `window`-day high (low) counts, not just the first
+    # day of a run, so a stock still breaking out stays on the screen.
+    up = rs > rs_high
+    down = rs < rs_low
+    rs_x = pd.Series(0, index=idx).mask(up, 1).mask(down, -1)
+    return pd.DataFrame({"RS": rs, "RS_MA": rs_ma, "RS_High": rs_high, "RS_Low": rs_low,
+                         "RS_x": rs_x.astype(int), "RS_MA_x": cross_events(rs, rs_ma)}, index=idx)
+
+
+def compute_indicators(df: pd.DataFrame, benchmark_close: pd.Series | None = None,
+                       rs_window: int = RS_WINDOW, rs_ma: int = RS_MA_WINDOW) -> pd.DataFrame:
+    """df: OHLCV indexed by date. Returns a copy with indicator columns added.
+    benchmark_close (SPY) feeds the relative-strength columns; without it they're NaN."""
     df = df.copy()
     c, h, l, v = df["Close"], df["High"], df["Low"], df["Volume"]
 
@@ -145,6 +194,9 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
     # Not a directional signal - flags the ATR crossing its own 20-day average,
     # i.e. volatility expanding (+1) or contracting (-1), independent of price direction.
     df["ATR_x"] = cross_events(df["ATR"], df["ATR_SMA"])
+
+    rs = relative_strength(c, benchmark_close, rs_window, rs_ma)
+    df[list(rs.columns)] = rs
     return df
 
 
@@ -170,11 +222,12 @@ def beta(stock_close: pd.Series, benchmark_close: pd.Series,
 
 
 def snapshot(df: pd.DataFrame, lookback: int = 3, benchmark_close: pd.Series | None = None,
-             trend_sma: int = 150) -> dict:
+             trend_sma: int = 150, rs_window: int = RS_WINDOW, rs_ma: int = RS_MA_WINDOW) -> dict:
     """One row of latest values. Crossovers report the most recent cross
     within the last `lookback` bars (0 = none). `trend_sma` is the user-chosen
-    SMA length behind Trend_SMA and the days-above/below counts."""
-    x = compute_indicators(df)
+    SMA length behind Trend_SMA and the days-above/below counts. `rs_window` /
+    `rs_ma` are the relative-strength breakout channel and MA lengths."""
+    x = compute_indicators(df, benchmark_close, rs_window, rs_ma)
     last, close = x.iloc[-1], x["Close"]
     trend = close.rolling(trend_sma).mean()
 
@@ -209,4 +262,17 @@ def snapshot(df: pd.DataFrame, lookback: int = 3, benchmark_close: pd.Series | N
         "Trend_SMA": float(trend.iloc[-1]) if pd.notna(trend.iloc[-1]) else np.nan,
         "Days_Above_SMA": days_above(close, trend),
         "Days_Below_SMA": days_below(close, trend),
+        # Relative strength vs SPY. RS_3M: how much the stock beat (+) or lagged (-) SPY
+        # over the last RS_RET_WINDOW days. RS_vs_MA: +1 RS above its MA, -1 below, 0 n/a.
+        "RS_3M": _rs_change(x["RS"], RS_RET_WINDOW),
+        "RS_vs_MA": (0 if pd.isna(last["RS"]) or pd.isna(last["RS_MA"])
+                     else 1 if last["RS"] > last["RS_MA"] else -1),
+        "RS_x": recent("RS_x"), "RS_MA_x": recent("RS_MA_x"),
     }
+
+
+def _rs_change(rs: pd.Series, n: int) -> float:
+    """RS ratio's change over the last n bars: (1 + stock return) / (1 + SPY return) - 1."""
+    if len(rs) <= n or pd.isna(rs.iloc[-1]) or pd.isna(rs.iloc[-1 - n]):
+        return np.nan
+    return float(rs.iloc[-1] / rs.iloc[-1 - n] - 1)

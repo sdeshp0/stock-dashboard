@@ -3,8 +3,8 @@ import pandas as pd
 import pytest
 
 from signals.indicators import (beta, compute_indicators, cross_events, current_streak, days_above,
-                                days_below, heikin_ashi, rsi, snapshot)
-from signals.summary import (CONDITIONS, CROSS_COLS, PRESETS, add_sector_relative_beta, add_summary,
+                                days_below, heikin_ashi, relative_strength, rsi, snapshot)
+from signals.summary import (CONDITIONS, CROSS_COLS, GROUPS, PRESETS, add_sector_relative_beta, add_summary,
                              build_table, condition_mask)
 
 
@@ -374,3 +374,93 @@ def test_heikin_ashi_in_snapshot_bias_screens_and_backtest():
     assert "HA ↑" in table.loc["UP", "Signals"]
     assert PRESETS["Heikin Ashi turned up"](table, 30, 70).all()
     assert condition_mask(table, ["Heikin Ashi turned down"], 30, 70).sum() == 0
+
+
+# ---------------- Relative strength vs SPY ----------------
+
+def _series(values, start="2025-01-01"):
+    return pd.Series(values, index=pd.bdate_range(start, periods=len(values)), dtype=float)
+
+
+def test_rs_is_ratio_rescaled_to_100():
+    stock = _series([10.0, 11.0, 12.0, 12.0])
+    bench = _series([100.0, 100.0, 120.0, 96.0])
+    rs = relative_strength(stock, bench, window=2, ma=2)
+    assert rs["RS"].tolist() == pytest.approx([100.0, 110.0, 100.0, 125.0])
+    assert rs["RS_MA"].iloc[-1] == pytest.approx(112.5)
+
+
+def test_rs_flat_when_stock_tracks_benchmark():
+    bench = _series(np.linspace(100, 130, 120))
+    rs = relative_strength(bench * 3, bench)
+    assert rs["RS"].tolist() == pytest.approx([100.0] * 120)
+    assert (rs["RS_x"] == 0).all() and (rs["RS_MA_x"] == 0).all()
+
+
+def test_rs_breakout_up_and_down_fire_on_each_new_high_or_low():
+    bench = _series([100.0] * 80)
+    # RS drifts flat-ish, then makes new highs for three days, holds (no new high),
+    # then makes new lows for two days and holds.
+    stock = _series([50.0 + (i % 2) * 0.1 for i in range(60)] + [55.0, 56.0, 57.0]
+                    + [57.0] * 7 + [45.0, 44.0] + [44.0] * 8)
+    rs = relative_strength(stock, bench, window=50, ma=20)
+    ups, downs = rs.index[rs["RS_x"] == 1], rs.index[rs["RS_x"] == -1]
+    assert list(ups) == list(stock.index[60:63])
+    assert list(downs) == list(stock.index[70:72])
+    # breakout is measured against the prior days only, not today's own value
+    assert rs["RS_High"].iloc[60] == pytest.approx(rs["RS"].iloc[10:60].max())
+
+
+def test_rs_breakout_needs_full_window():
+    bench = _series([100.0] * 30)
+    stock = _series(np.linspace(50, 80, 30))  # steady new highs, but < window bars
+    rs = relative_strength(stock, bench, window=50, ma=50)
+    assert (rs["RS_x"] == 0).all() and rs["RS_High"].isna().all() and rs["RS_MA"].isna().all()
+
+
+def test_rs_beats_market_even_when_both_fall():
+    bench = _series(np.linspace(100, 70, 100))   # market down 30%
+    stock = _series(np.linspace(100, 90, 100))   # stock down only 10%
+    rs = relative_strength(stock, bench, window=20, ma=20)
+    assert rs["RS"].iloc[-1] > 100 and rs["RS"].iloc[-1] > rs["RS_MA"].iloc[-1]
+
+
+def test_rs_missing_benchmark_days_are_nan_not_carried_forward():
+    stock = _series([10.0, 11.0, 12.0, 13.0])
+    bench = _series([100.0, 100.0, 100.0, 100.0]).drop(stock.index[2])
+    rs = relative_strength(stock, bench, window=2, ma=2)
+    assert np.isnan(rs["RS"].iloc[2]) and rs["RS"].iloc[3] == pytest.approx(130.0)
+
+
+def test_rs_columns_nan_without_benchmark():
+    df = compute_indicators(_ohlcv(range(1, 80)))
+    assert df["RS"].isna().all() and (df["RS_x"] == 0).all() and (df["RS_MA_x"] == 0).all()
+    s = snapshot(_ohlcv(range(1, 80)))
+    assert np.isnan(s["RS_3M"]) and s["RS_vs_MA"] == 0 and s["RS_x"] == 0
+
+
+def test_snapshot_rs_fields_with_benchmark():
+    bench = _series([100.0] * 120)
+    close = [50.0] * 110 + [52.0, 54.0, 56.0, 58.0, 60.0] + [60.0] * 5  # new highs, then holds
+    s = snapshot(_ohlcv(close), lookback=10, benchmark_close=bench, rs_window=50, rs_ma=50)
+    assert s["RS_x"] == 1 and s["RS_vs_MA"] == 1
+    assert s["RS_3M"] == pytest.approx(60.0 / 50.0 - 1)
+    s_short = snapshot(_ohlcv(close), lookback=3, benchmark_close=bench, rs_window=50, rs_ma=50)
+    assert s_short["RS_x"] == 0  # the last new RS high was 5 bars ago
+
+
+def test_rs_screens_conditions_and_bias():
+    bench = _series([100.0] * 120)
+    prices = {"LEAD": _ohlcv([50.0] * 115 + [52.0, 54.0, 56.0, 58.0, 60.0]),
+              "LAG": _ohlcv([50.0] * 115 + [48.0, 46.0, 44.0, 42.0, 40.0])}
+    t = add_summary(build_table(prices, lookback=3, benchmark_close=bench), 30, 70)
+    assert "Relative strength" in GROUPS
+    assert PRESETS["RS vs SPY breakout up"](t, 30, 70).tolist() == [True, False]
+    assert PRESETS["RS vs SPY breakdown"](t, 30, 70).tolist() == [False, True]
+    assert PRESETS["RS above its MA (outperforming SPY)"](t, 30, 70).tolist() == [True, False]
+    assert PRESETS["RS below its MA (underperforming SPY)"](t, 30, 70).tolist() == [False, True]
+    assert condition_mask(t, ["RS vs SPY breakout up", "RS above its MA (outperforming SPY)"],
+                          30, 70).tolist() == [True, False]
+    assert "RS vs SPY breakout" in t.loc["LEAD", "Signals"]
+    assert "RS vs SPY breakdown" in t.loc["LAG", "Signals"]
+    assert "RS_x" not in CROSS_COLS and "RS_MA_x" not in CROSS_COLS  # Bias unchanged
