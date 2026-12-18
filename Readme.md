@@ -37,6 +37,13 @@ sortable table and a per-ticker drill-down chart.
   screen, so leave that on Overall → All to use only your own conditions. This
   replaces the old one-item "Combo screens" category (its "uptrend pullback" screen
   is now "Above SMA200" + "RSI oversold")
+- **Start from a combo**: a dropdown just above Build your own screen with 14
+  ready-made combinations, tagged Bullish or Caution (e.g. "Leader breaking out" =
+  resistance breakout + RS above its MA + above SMA200). Picking one fills the
+  multi-select and the All/Any toggle, which you can then edit. A one-line caption
+  explains the chosen combo, and the dropdown's (?) tooltip lists every combo with its
+  meaning. Combos are defined in `COMBOS` in `signals/summary.py`. They are mechanical
+  filters, not recommendations
 - A free-text filter that narrows the table to rows whose signal summary contains a
   given word (e.g. "breakout")
 - Click any row for a **configurable candlestick chart** - pick which overlay lines

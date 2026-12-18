@@ -4,7 +4,7 @@ import pytest
 
 from signals.indicators import (beta, compute_indicators, cross_events, current_streak, days_above,
                                 days_below, heikin_ashi, relative_strength, rsi, snapshot)
-from signals.summary import (CONDITIONS, CROSS_COLS, GROUPS, PRESETS, add_sector_relative_beta, add_summary,
+from signals.summary import (COMBOS, CONDITIONS, CROSS_COLS, GROUPS, PRESETS, add_sector_relative_beta, add_summary,
                              build_table, condition_mask)
 
 
@@ -464,3 +464,20 @@ def test_rs_screens_conditions_and_bias():
     assert "RS vs SPY breakout" in t.loc["LEAD", "Signals"]
     assert "RS vs SPY breakdown" in t.loc["LAG", "Signals"]
     assert "RS_x" not in CROSS_COLS and "RS_MA_x" not in CROSS_COLS  # Bias unchanged
+
+
+def test_combos_are_well_formed():
+    assert COMBOS
+    for name, combo in COMBOS.items():
+        assert combo["side"] in ("Bullish", "Caution"), name
+        assert combo["match"] in ("all", "any"), name
+        assert len(combo["conditions"]) >= 2, name
+        assert len(set(combo["conditions"])) == len(combo["conditions"]), name
+        assert all(c in CONDITIONS for c in combo["conditions"]), name
+        assert combo["about"].strip(), name
+
+
+def test_combo_conditions_filter_through_condition_mask():
+    t = pd.DataFrame({"Resistance_x": [1, 1, 0], "CMF_x": [1, 0, 1]})
+    combo = COMBOS["Breakout with buyers behind it"]
+    assert condition_mask(t, combo["conditions"], 30, 70, combo["match"]).tolist() == [True, False, False]
