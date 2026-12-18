@@ -37,7 +37,8 @@ sortable table and a per-ticker drill-down chart.
   screen, so leave that on Overall → All to use only your own conditions. This
   replaces the old one-item "Combo screens" category (its "uptrend pullback" screen
   is now "Above SMA200" + "RSI oversold"). Each condition you pick shows a one-line
-  plain-language meaning under the multi-select (`CONDITION_ABOUT` in `signals/summary.py`)
+  plain-language meaning under the multi-select (`CONDITION_ABOUT` in `signals/summary.py`);
+  with 3+ picks the lines fold into a collapsed "What these conditions mean" row
 - **Start from a combo**: a dropdown just above Build your own screen with 14
   ready-made combinations, tagged Bullish or Caution (e.g. "Leader breaking out" =
   resistance breakout + RS above its MA + above SMA200). Picking one fills the

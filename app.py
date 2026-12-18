@@ -607,7 +607,14 @@ with st.sidebar:
              "lookback; RSI uses the oversold/overbought slider; the trend-SMA conditions "
              "use X and Y.")
     if conditions:
-        st.caption("  \n".join(f"**{n}**: {CONDITION_ABOUT[n]}" for n in conditions))
+        # 1-2 picks: show the one-liners inline; 3+: fold them into a collapsed
+        # expander so the sidebar doesn't grow by a line per pick.
+        about = "  \n".join(f"**{n}**: {CONDITION_ABOUT[n]}" for n in conditions)
+        if len(conditions) <= 2:
+            st.caption(about)
+        else:
+            with st.expander("What these conditions mean"):
+                st.caption(about)
     match = "all"
     if len(conditions) > 1:
         match = "all" if st.radio("Match", ["All conditions", "Any condition"], horizontal=True,
