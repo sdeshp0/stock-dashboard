@@ -4,7 +4,7 @@ import pytest
 
 from signals.indicators import (beta, compute_indicators, cross_events, current_streak, days_above,
                                 days_below, heikin_ashi, relative_strength, rsi, snapshot)
-from signals.summary import (COMBOS, CONDITIONS, CROSS_COLS, GROUPS, PRESETS, add_sector_relative_beta, add_summary,
+from signals.summary import (COMBOS, CONDITION_ABOUT, CONDITIONS, CROSS_COLS, GROUPS, PRESETS, add_sector_relative_beta, add_summary,
                              build_table, condition_mask)
 
 
@@ -481,3 +481,8 @@ def test_combo_conditions_filter_through_condition_mask():
     t = pd.DataFrame({"Resistance_x": [1, 1, 0], "CMF_x": [1, 0, 1]})
     combo = COMBOS["Breakout with buyers behind it"]
     assert condition_mask(t, combo["conditions"], 30, 70, combo["match"]).tolist() == [True, False, False]
+
+
+def test_every_condition_has_a_one_liner():
+    assert sorted(CONDITION_ABOUT) == sorted(CONDITIONS)
+    assert all(text.strip() and "\n" not in text for text in CONDITION_ABOUT.values())

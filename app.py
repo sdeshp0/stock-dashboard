@@ -19,7 +19,7 @@ from signals.seasonality import (FORWARD_HORIZONS, MONTHS, STAT_COLS, earnings_m
                                  month_stats, monthly_returns, seasonal_paths, seasonality_grid,
                                  summarize_returns, turn_of_month, typical_path, weekday_stats,
                                  year_totals)
-from signals.summary import (COMBOS, CONDITIONS, GROUPS, PRESETS, add_sector_relative_beta, add_summary,
+from signals.summary import (COMBOS, CONDITION_ABOUT, CONDITIONS, GROUPS, PRESETS, add_sector_relative_beta, add_summary,
                              build_table, condition_mask)
 from signals.universes import COUNTRY_ETFS, SECTOR_ETFS
 
@@ -606,6 +606,15 @@ with st.sidebar:
              "on Overall → All to use only these). Crossovers count within the crossover "
              "lookback; RSI uses the oversold/overbought slider; the trend-SMA conditions "
              "use X and Y.")
+    if conditions:
+        # 1-2 picks: show the one-liners inline; 3+: fold them into a collapsed
+        # expander so the sidebar doesn't grow by a line per pick.
+        about = "  \n".join(f"**{n}**: {CONDITION_ABOUT[n]}" for n in conditions)
+        if len(conditions) <= 2:
+            st.caption(about)
+        else:
+            with st.expander("What these conditions mean"):
+                st.caption(about)
     match = "all"
     if len(conditions) > 1:
         match = "all" if st.radio("Match", ["All conditions", "Any condition"], horizontal=True,
