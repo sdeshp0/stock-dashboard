@@ -226,6 +226,54 @@ CONDITIONS = {
 }
 
 
+# One-line, plain-language meaning of each CONDITIONS entry, shown under the
+# build-your-own multi-select for every condition the user picks.
+CONDITION_ABOUT: dict[str, str] = {
+    "Bias: Bullish": "More of its recent signals point up than down.",
+    "Bias: Bearish": "More of its recent signals point down than up.",
+    "RSI oversold": "RSI is below the oversold level: it has fallen hard and fast lately.",
+    "RSI overbought": "RSI is above the overbought level: it has risen hard and fast lately.",
+    "MACD crossed up": "Momentum just turned up (MACD crossed above its signal line).",
+    "MACD crossed down": "Momentum just turned down (MACD crossed below its signal line).",
+    "SMA 10/50 crossed up": "The 10-day average crossed above the 50-day: short-term trend turned up.",
+    "SMA 10/50 crossed down": "The 10-day average crossed below the 50-day: short-term trend turned down.",
+    "EMA 9/18 crossed up": "A faster version of the average cross just turned up.",
+    "EMA 9/18 crossed down": "A faster version of the average cross just turned down.",
+    "CCI crossed up": "Price moved back above its recent typical level (CCI crossed above 0).",
+    "CCI crossed down": "Price slipped below its recent typical level (CCI crossed below 0).",
+    "CMF crossed up": "Money flow turned positive: buying volume now outweighs selling.",
+    "CMF crossed down": "Money flow turned negative: selling volume now outweighs buying.",
+    "Heikin Ashi turned up": "The smoothed (Heikin Ashi) candles just flipped from red to green.",
+    "Heikin Ashi turned down": "The smoothed (Heikin Ashi) candles just flipped from green to red.",
+    "Crossed above VWAP": "Closed above its 20-day volume-weighted average price.",
+    "Crossed below VWAP": "Closed below its 20-day volume-weighted average price.",
+    "Crossed above SMA150": "Closed back above its 150-day average, the intermediate trend line.",
+    "Crossed below SMA150": "Closed below its 150-day average, the intermediate trend line.",
+    "Resistance breakout": "Closed above its prior 20-day high (resistance).",
+    "Back below resistance": "Fell back under a resistance level it had broken above.",
+    "Support breakdown": "Closed below its prior 20-day low (support).",
+    "Bounced off support": "Climbed back above a support level it had dipped under.",
+    "Volatility expanding (ATR)": "Daily price swings are getting bigger than usual.",
+    "Volatility contracting (ATR)": "Daily price swings are getting smaller than usual.",
+    "Above SMA200": "Price is above its 200-day average: the long-term trend is up.",
+    "Below SMA200": "Price is below its 200-day average: the long-term trend is down.",
+    "Above trend SMA for X+ days": "Has closed above the trend SMA for at least X days in a row.",
+    "Below trend SMA for Y+ days": "Has closed below the trend SMA for at least Y days in a row.",
+    "Up streak (2+ days)": "Has closed higher 2 or more days in a row.",
+    "Down streak (2+ days)": "Has closed lower 2 or more days in a row.",
+    "RS vs SPY breakout up": "Its performance vs SPY just hit a new high for the breakout window.",
+    "RS vs SPY breakdown": "Its performance vs SPY just hit a new low for the breakout window.",
+    "RS above its MA (outperforming SPY)": "It is currently in a phase of beating SPY.",
+    "RS below its MA (underperforming SPY)": "It is currently in a phase of lagging SPY.",
+    "RS crossed above its MA": "It just started beating SPY after a stretch of lagging.",
+    "RS crossed below its MA": "It just started lagging SPY after a stretch of beating it.",
+}
+
+assert sorted(CONDITION_ABOUT) == sorted(CONDITIONS), (
+    "CONDITION_ABOUT must describe every CONDITIONS entry - update it alongside CONDITIONS."
+)
+
+
 # Ready-made combinations of CONDITIONS for the "Start from a combo" dropdown.
 # Picking one fills the build-your-own multi-select (and the All/Any toggle),
 # which the user can then edit. name -> {"side", "conditions", "match", "about"}.
