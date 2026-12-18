@@ -19,7 +19,7 @@ from signals.seasonality import (FORWARD_HORIZONS, MONTHS, STAT_COLS, earnings_m
                                  month_stats, monthly_returns, seasonal_paths, seasonality_grid,
                                  summarize_returns, turn_of_month, typical_path, weekday_stats,
                                  year_totals)
-from signals.summary import (CONDITIONS, GROUPS, PRESETS, add_sector_relative_beta, add_summary,
+from signals.summary import (COMBOS, CONDITIONS, GROUPS, PRESETS, add_sector_relative_beta, add_summary,
                              build_table, condition_mask)
 from signals.universes import COUNTRY_ETFS, SECTOR_ETFS
 
@@ -582,8 +582,26 @@ with st.sidebar:
              "Drives the RS trend column and the RS above/below MA screens."))
     preset_category = st.selectbox("Screen category", list(GROUPS))
     preset = st.selectbox("Screen", GROUPS[preset_category])
+    combo_none = "None (pick your own)"
+
+    def _apply_combo():
+        combo = COMBOS.get(st.session_state["byo_combo"])
+        if combo:
+            st.session_state["byo_conditions"] = list(combo["conditions"])
+            st.session_state["byo_match"] = ("All conditions" if combo["match"] == "all"
+                                             else "Any condition")
+
+    combo_name = st.selectbox(
+        "Start from a combo", [combo_none, *COMBOS], key="byo_combo", on_change=_apply_combo,
+        format_func=lambda n: n if n == combo_none else f"{COMBOS[n]['side']} · {n}",
+        help="Fills Build your own screen below with a ready-made set of conditions, which "
+             "you can then edit. Mechanical filters, not recommendations.\n\n"
+             + "\n".join(f"- **{n}**: {c['about']}" for n, c in COMBOS.items()))
+    if combo_name in COMBOS:
+        st.caption(COMBOS[combo_name]["about"])
     conditions = st.multiselect(
         "Build your own screen", list(CONDITIONS), placeholder="Add conditions…",
+        key="byo_conditions",
         help="Combine any of these signals. Applied on top of the Screen above (leave Screen "
              "on Overall → All to use only these). Crossovers count within the crossover "
              "lookback; RSI uses the oversold/overbought slider; the trend-SMA conditions "
@@ -591,7 +609,7 @@ with st.sidebar:
     match = "all"
     if len(conditions) > 1:
         match = "all" if st.radio("Match", ["All conditions", "Any condition"], horizontal=True,
-                                  label_visibility="collapsed") == "All conditions" else "any"
+                                  label_visibility="collapsed", key="byo_match") == "All conditions" else "any"
     query = st.text_input("Filter by signal text (optional)",
                           placeholder="e.g. breakout, VWAP, RSI high",
                           help="Further narrows the table to rows whose Signals text contains this.")

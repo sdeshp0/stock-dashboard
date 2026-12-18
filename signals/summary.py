@@ -226,6 +226,93 @@ CONDITIONS = {
 }
 
 
+# Ready-made combinations of CONDITIONS for the "Start from a combo" dropdown.
+# Picking one fills the build-your-own multi-select (and the All/Any toggle),
+# which the user can then edit. name -> {"side", "conditions", "match", "about"}.
+# "about" is a one-line, plain-language meaning shown under the dropdown.
+# Mechanical filters, not recommendations.
+COMBOS: dict[str, dict] = {
+    "Leader breaking out": {
+        "side": "Bullish", "match": "all",
+        "conditions": ["Resistance breakout", "RS above its MA (outperforming SPY)", "Above SMA200"],
+        "about": "Breaking out to a new high while beating SPY, inside a long-term uptrend.",
+    },
+    "Breakout with buyers behind it": {
+        "side": "Bullish", "match": "all",
+        "conditions": ["Resistance breakout", "CMF crossed up"],
+        "about": "Money is flowing in as it breaks out, so the move is less likely to be a fakeout.",
+    },
+    "Momentum turning up in an uptrend": {
+        "side": "Bullish", "match": "all",
+        "conditions": ["MACD crossed up", "Heikin Ashi turned up", "Above SMA200"],
+        "about": "Short-term momentum just flipped up, and the long-term trend agrees.",
+    },
+    "Emerging leader": {
+        "side": "Bullish", "match": "all",
+        "conditions": ["RS crossed above its MA", "Crossed above SMA150"],
+        "about": "Just started outperforming SPY and got back above its intermediate trend line.",
+    },
+    "Steady leader": {
+        "side": "Bullish", "match": "all",
+        "conditions": ["Above trend SMA for X+ days", "RS above its MA (outperforming SPY)"],
+        "about": "Has held above its trend line for X+ days and is still beating SPY.",
+    },
+    "Bounce off support": {
+        "side": "Bullish", "match": "all",
+        "conditions": ["Bounced off support", "RSI oversold"],
+        "about": "A beaten-down (oversold) stock that just held a support level.",
+    },
+    "Any fresh bullish turn": {
+        "side": "Bullish", "match": "any",
+        "conditions": ["MACD crossed up", "SMA 10/50 crossed up", "EMA 9/18 crossed up",
+                       "Heikin Ashi turned up"],
+        "about": "Wide net: any of the short-term trend signals just turned up.",
+    },
+    "Outperformance breakout": {
+        "side": "Bullish", "match": "all",
+        "conditions": ["RS vs SPY breakout up", "Above SMA200"],
+        "about": "Its performance vs SPY just hit a new high, in an uptrend. Often comes before "
+                 "the price breaks out.",
+    },
+    "Stretched, may need a rest": {
+        "side": "Caution", "match": "all",
+        "conditions": ["RSI overbought", "Volatility expanding (ATR)"],
+        "about": "Has run hot and its swings are getting bigger. A watch list for taking "
+                 "profits, not a sell signal.",
+    },
+    "Failed breakout": {
+        "side": "Caution", "match": "all",
+        "conditions": ["Back below resistance", "MACD crossed down"],
+        "about": "Poked above resistance, fell back, and momentum rolled over.",
+    },
+    "Breaking down": {
+        "side": "Caution", "match": "all",
+        "conditions": ["Support breakdown", "Below SMA200", "RS below its MA (underperforming SPY)"],
+        "about": "Losing support, in a long-term downtrend, and lagging SPY.",
+    },
+    "Chronic laggard": {
+        "side": "Caution", "match": "all",
+        "conditions": ["Below trend SMA for Y+ days", "RS below its MA (underperforming SPY)"],
+        "about": "Has stayed under its trend line for Y+ days and keeps underperforming SPY.",
+    },
+    "Losing the trend": {
+        "side": "Caution", "match": "all",
+        "conditions": ["Crossed below SMA150", "RS crossed below its MA"],
+        "about": "Just broke its intermediate trend line and started lagging SPY. Worth a "
+                 "look if you own it.",
+    },
+    "Selling pressure building": {
+        "side": "Caution", "match": "all",
+        "conditions": ["Crossed below VWAP", "CMF crossed down", "Down streak (2+ days)"],
+        "about": "Fell under VWAP, money is flowing out, and it has closed down 2+ days in a row.",
+    },
+}
+
+assert all(c in CONDITIONS for combo in COMBOS.values() for c in combo["conditions"]), (
+    "COMBOS may only use CONDITIONS names."
+)
+
+
 def condition_mask(table: pd.DataFrame, names: list[str], rsi_low: float, rsi_high: float,
                    match: str = "all") -> pd.Series:
     """Rows matching all (match='all') or any (match='any') of the named CONDITIONS.
