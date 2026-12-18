@@ -29,7 +29,7 @@ sortable table and a per-ticker drill-down chart.
 - An overall **Bias** (Bullish/Bearish/Neutral) per ticker, computed as the net of all
   crossover events plus any 2+ day streak - rows are tinted accordingly in the table
 - Preset screens, grouped into categories (Overall, RSI, Trend crossovers, Price
-  levels, Volatility) in a two-level dropdown so the list stays easy to scan. The
+  levels, Volatility, Relative strength) in a two-level dropdown so the list stays easy to scan. The
   screens are a fixed menu defined in `signals/summary.py`, not generated from the data
 - **Build your own screen**: pick any number of single conditions (RSI oversold, MACD
   crossed up, above SMA200, resistance breakout, above trend SMA for X+ days, ...) and
@@ -41,13 +41,20 @@ sortable table and a per-ticker drill-down chart.
   given word (e.g. "breakout")
 - Click any row for a **configurable candlestick chart** - pick which overlay lines
   (any SMA/EMA, VWAP, support, resistance) and which lower panels (Heikin Ashi, RSI,
-  MACD, ATR, CMF, CCI) to show; the current default set is a sensible starting point, not the
+  MACD, ATR, CMF, CCI, RS vs SPY) to show; the current default set is a sensible starting point, not the
   only option
 - **Beta** vs. SPY (the market benchmark) - trailing, from daily returns over
   up to the last 252 trading days, shown as a column in the screener table -
   plus **Beta vs Sector**, comparing it to a leave-one-out average of its
   sector peers currently loaded in the table (only meaningful with the S&P
   500 sector picker and at least 3 other sector peers loaded)
+- **Relative strength (RS) vs SPY**, like ThinkorSwim's study of the same name: each
+  ticker's close divided by SPY's, with a moving average and breakout up/down
+  signals. Table columns **RS 3M** (outperformance vs SPY over 63 trading days),
+  **RS trend** (above/below its MA) and **RS breakout**; a "Relative strength"
+  screen category; RS conditions in Build your own screen; headline counts of RS
+  breakouts and breakdowns; and an optional "RS vs SPY" chart panel. The breakout
+  window and MA length (both default 50 days) are sidebar settings
 - **CSV export** of either the current screener table, or the complete indicator
   history for a single selected ticker (every column, every date) - the same data
   driving its chart
@@ -214,6 +221,24 @@ avoids most live downloads and what it falls back to.
   signal: ATR crossing its own 20-day average, flagged as "volatility expanding" or
   "contracting." That can accompany a move in either direction, which is exactly why
   it's kept separate from the bullish/bearish scoring.
+- **Relative strength (RS) vs SPY**: the ticker's adjusted close divided by SPY's,
+  matched day by day (a day SPY lacks is left blank, not carried forward), rescaled
+  to 100 on the first day loaded - the rescale only changes the axis, not the shape
+  or the signals. A rising line means the stock is beating SPY and a falling one that
+  it's lagging, whatever the market itself is doing, so a stock can have rising RS
+  while its own price falls. The **RS MA** is an SMA of the RS line (default 50
+  days): RS above it is an outperforming phase ("↑ Above MA"), below it an
+  underperforming one. An **RS breakout** is a day RS closes above its highest value
+  of the previous N days (default 50, today's own value excluded, as with
+  support/resistance); an **RS breakdown** is a close below its lowest. Every such
+  day counts, not just the first of a run, so a stock that keeps making new RS highs
+  stays on the screen; like the other signals it shows if it happened within the
+  crossover lookback. "RS crossed above/below its MA" are separate, gentler
+  conditions. **RS 3M** is the RS line's change over the last 63 trading days, i.e.
+  `(1 + stock return) / (1 + SPY return) - 1`. RS needs SPY, so the columns are blank
+  if SPY can't be loaded, and a breakout needs N days of history first. RS is
+  deliberately left out of Bias and the backtester for now, so adding it didn't
+  shift existing Bias results.
 - **Beta**: the slope of the stock's daily returns regressed against SPY's daily
   returns (`Cov(stock, SPY) / Var(SPY)`), using the closes aligned first and returns
   computed *after* aligning (not the other way around, which could silently distort

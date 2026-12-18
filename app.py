@@ -37,7 +37,7 @@ OVERLAY_OPTIONS = {"SMA 10": "SMA_10", "SMA 50": "SMA_50", "SMA 100": "SMA_100",
                    "EMA 18": "EMA_18", "VWAP": "VWAP", "Support": "Support",
                    "Resistance": "Resistance"}
 DEFAULT_OVERLAYS = ["SMA 50", "SMA 200", "VWAP", "Support", "Resistance"]
-PANEL_ORDER = ["Heikin Ashi", "RSI", "MACD", "ATR", "CMF", "CCI"]
+PANEL_ORDER = ["Heikin Ashi", "RSI", "MACD", "ATR", "CMF", "CCI", "RS vs SPY"]
 OVERLAY_STYLE = {
     "SMA_10": dict(color="#1abc9c"), "SMA_50": dict(color="#f39c12"),
     "SMA_100": dict(color="#8e44ad"), "SMA_150": dict(color="#16a085"),
@@ -48,10 +48,11 @@ OVERLAY_STYLE = {
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def get_table(tickers: tuple[str, ...], lookback: int, period: str, trend_sma: int):
+def get_table(tickers: tuple[str, ...], lookback: int, period: str, trend_sma: int,
+              rs_window: int, rs_ma: int):
     prices, source, asof = load_prices_safe(tickers, period)
     benchmark_close, bench_source, _bench_asof = load_benchmark_close(period)
-    table = build_table(prices, lookback, benchmark_close, trend_sma)
+    table = build_table(prices, lookback, benchmark_close, trend_sma, rs_window, rs_ma)
     return table, source, asof, bench_source
 
 
@@ -63,13 +64,15 @@ def run_optimizer(df, rsi_low, rsi_high, window, train_frac, min_trades, rank_by
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def get_ticker_data(ticker: str, tickers: tuple[str, ...], period: str):
+def get_ticker_data(ticker: str, tickers: tuple[str, ...], period: str, rs_window: int, rs_ma: int):
     prices, source, asof = load_prices_safe(tickers, period)
-    return compute_indicators(prices[ticker]), source, asof
+    benchmark_close, _bench_source, _bench_asof = load_benchmark_close(period)
+    return compute_indicators(prices[ticker], benchmark_close, rs_window, rs_ma), source, asof
 
 
 def build_chart(df, ticker: str, rsi_low: int, rsi_high: int,
-                overlays: list[str], panels: list[str]) -> go.Figure:
+                overlays: list[str], panels: list[str], rs_window: int = 50,
+                rs_ma: int = 50) -> go.Figure:
     panels = [p for p in PANEL_ORDER if p in panels]  # canonical order regardless of pick order
     n_panels = len(panels)
     heights = [0.55] + [0.45 / n_panels] * n_panels if n_panels else [1.0]
@@ -133,6 +136,22 @@ def build_chart(df, ticker: str, rsi_low: int, rsi_high: int,
         fig.add_hline(y=0, line_color="#7f8c8d", row=row, col=1)
         fig.add_hline(y=100, line_dash="dot", line_color="#e74c3c", row=row, col=1)
         fig.add_hline(y=-100, line_dash="dot", line_color="#2ecc71", row=row, col=1)
+        row += 1
+    if "RS vs SPY" in panels:
+        fig.add_trace(go.Scatter(x=df.index, y=df["RS"], name=f"RS vs {BENCHMARK_TICKER}",
+                                 line=dict(color="#2c3e50", width=1.5)), row=row, col=1)
+        fig.add_trace(go.Scatter(x=df.index, y=df["RS_MA"], name=f"RS MA ({rs_ma}d)",
+                                 line=dict(color="#f39c12", width=1)), row=row, col=1)
+        fig.add_trace(go.Scatter(x=df.index, y=df["RS_High"], name=f"RS {rs_window}d high",
+                                 line=dict(color="#e74c3c", width=1, dash="dash")), row=row, col=1)
+        fig.add_trace(go.Scatter(x=df.index, y=df["RS_Low"], name=f"RS {rs_window}d low",
+                                 line=dict(color="#2ecc71", width=1, dash="dash")), row=row, col=1)
+        for direction, symbol, color, name in ((1, "triangle-up", "#2ecc71", "RS breakout"),
+                                               (-1, "triangle-down", "#e74c3c", "RS breakdown")):
+            hits = df[df["RS_x"] == direction]
+            fig.add_trace(go.Scatter(x=hits.index, y=hits["RS"], mode="markers", name=name,
+                                     marker=dict(symbol=symbol, color=color, size=9)),
+                          row=row, col=1)
         row += 1
 
     fig.update_xaxes(rangebreaks=[dict(bounds=["sat", "mon"])])
@@ -551,6 +570,16 @@ with st.sidebar:
         f"Min days below SMA{trend_sma} (Y)", min_value=1, max_value=1000, value=20, step=1,
         help=f"Same as X, for closes below the {trend_sma}-day SMA. Drives the 'Below trend "
              "SMA for Y+ days' screen."))
+    rs_window = int(st.number_input(
+        f"RS vs {BENCHMARK_TICKER} breakout window (days)", min_value=10, max_value=250, value=50,
+        step=5, help=f"Relative strength (RS) is the ticker's close divided by {BENCHMARK_TICKER}'s. "
+                     "A breakout up is RS closing above its highest value of this many previous "
+                     "days (the stock's outperformance hit a new high); a breakdown is RS closing "
+                     "below its lowest. Counts within the crossover lookback, like other signals."))
+    rs_ma = int(st.number_input(
+        "RS moving average length (days)", min_value=5, max_value=250, value=50, step=5,
+        help="SMA of the RS line. RS above it = outperforming phase, below = underperforming. "
+             "Drives the RS trend column and the RS above/below MA screens."))
     preset_category = st.selectbox("Screen category", list(GROUPS))
     preset = st.selectbox("Screen", GROUPS[preset_category])
     conditions = st.multiselect(
@@ -581,7 +610,8 @@ if len(tickers) > 150 or period in ("5y", "10y", "max"):
 # ---------------- Data ----------------
 try:
     with st.spinner(f"Loading {len(tickers)} tickers…"):
-        table, data_source, data_asof, bench_source = get_table(tickers, lookback, period, trend_sma)
+        table, data_source, data_asof, bench_source = get_table(tickers, lookback, period, trend_sma,
+                                                                rs_window, rs_ma)
 except Exception as e:
     st.error(f"Data load failed (live and snapshot both unavailable): {e}")
     st.stop()
@@ -592,7 +622,8 @@ elif data_source == "fallback":
     st.warning(f"⚠️ Live price data is unavailable right now (Yahoo Finance may be rate-limiting "
               f"or unreachable). Showing a cached snapshot from **{data_asof or 'an earlier run'}**.")
 if bench_source == "unavailable":
-    st.caption("⚠️ Benchmark (SPY) data is unavailable right now, so the Beta column will be blank.")
+    st.caption("⚠️ Benchmark (SPY) data is unavailable right now, so the Beta and relative "
+               "strength (RS) columns will be blank and the RS screens will match nothing.")
 
 missing = sorted(set(tickers) - set(table.index))
 if missing:
@@ -631,6 +662,12 @@ r3c2.metric(f"Below SMA{trend_sma}", int((table["Close"] < table["Trend_SMA"]).s
             help=f"Tickers closing below their {trend_sma}-day SMA on the latest bar, of any "
                  f"duration. {int(table['SMA_hold_below'].sum())} of them for {days_below_min}+ days. "
                  "Tickers without enough history for the SMA count in neither.")
+r3c3.metric(f"RS vs {BENCHMARK_TICKER} breakouts", int((table["RS_x"] > 0).sum()),
+            help=f"Relative strength vs {BENCHMARK_TICKER} hit a new {rs_window}-day high within "
+                 f"the last {lookback} day(s).")
+r3c4.metric(f"RS vs {BENCHMARK_TICKER} breakdowns", int((table["RS_x"] < 0).sum()),
+            help=f"Relative strength vs {BENCHMARK_TICKER} hit a new {rs_window}-day low within "
+                 f"the last {lookback} day(s).")
 
 st.caption(f"Latest bar: {table['Date'].max():%Y-%m-%d}. Prices are split/dividend adjusted; "
           "data via Yahoo Finance, cached for 1 hour. VWAP is a 20-day rolling volume-weighted "
@@ -639,19 +676,25 @@ st.caption(f"Latest bar: {table['Date'].max():%Y-%m-%d}. Prices are split/divide
           "252 trading days (fewer if less history is available; blank if there isn't enough "
           "overlapping data to estimate it). 'Beta vs Sector' compares it to a leave-one-out "
           "average of its sector peers *currently loaded in this table* (blank with a custom "
-          "ticker list, or with fewer than 3 sector peers loaded).")
+          "ticker list, or with fewer than 3 sector peers loaded). Relative strength (RS) is the "
+          f"close divided by SPY's: 'RS 3M' is how much the ticker beat (+) or lagged (-) SPY over "
+          f"the last 63 trading days, 'RS trend' whether RS is above its {rs_ma}-day average, and "
+          f"'RS breakout' a new {rs_window}-day RS high (↑) or low (↓) within the crossover lookback.")
 
 # ---------------- Table ----------------
 X = {1: "↑ Bull", -1: "↓ Bear", 0: "–"}
 RX = {1: "↑ Breakout", -1: "↓ Back below", 0: "–"}
 SX = {1: "↑ Bounce", -1: "↓ Breakdown", 0: "–"}
 AX = {1: "↑ Expanding", -1: "↓ Contracting", 0: "–"}
+RSX = {1: "↑ Breakout", -1: "↓ Breakdown", 0: "–"}
+RST = {1: "↑ Above MA", -1: "↓ Below MA", 0: "–"}
 show = view.assign(
     MACD_x=view["MACD_x"].map(X), SMA_x=view["SMA_x"].map(X), CCI_x=view["CCI_x"].map(X),
     VWAP_x=view["VWAP_x"].map(X), EMA_x=view["EMA_x"].map(X), SMA150_x=view["SMA150_x"].map(X),
     CMF_x=view["CMF_x"].map(X),
     Resistance_x=view["Resistance_x"].map(RX), Support_x=view["Support_x"].map(SX),
     ATR_x=view["ATR_x"].map(AX), HA_x=view["HA_x"].map(X),
+    RS_x=view["RS_x"].map(RSX), RS_vs_MA=view["RS_vs_MA"].map(RST),
 )
 cols = ["Security", "GICS Sector", "Close", "Ret_1d", "Ret_5d", "Ret_1m", "RSI",
         "MACD_x", "SMA_x", "CCI_x", "VWAP_x", "EMA_x", "CMF_x", "HA_x",
@@ -659,6 +702,7 @@ cols = ["Security", "GICS Sector", "Close", "Ret_1d", "Ret_5d", "Ret_1m", "RSI",
         "Support_x", "Resistance_x", "SMA150_x", "Trend_SMA", "Days_Above_SMA", "Days_Below_SMA",
         "ATR_x",
         "Streak", "Vol_Index", "Beta", "Sector Beta", "Beta vs Sector",
+        "RS_3M", "RS_vs_MA", "RS_x",
         "From_52w_High", "Above_SMA200", "Bias", "Signals"]
 if trend_sma == 150:
     cols.remove("Trend_SMA")  # same numbers as the SMA150 column
@@ -669,7 +713,8 @@ show = show[[c for c in cols if c in show.columns]].rename(columns={
     "CCI_x": "CCI", "VWAP_x": "VWAP x", "EMA_x": "EMA 9/18", "SMA_150": "SMA150",
     "SMA150_x": "SMA150 x", "Support_x": "Support x", "Resistance_x": "Resistance x",
     "ATR_x": "ATR x", "CMF_x": "CMF x", "HA_x": "HA x", "Vol_Index": "Vol vs 50d", "From_52w_High": "vs 52w high",
-    "Above_SMA200": "> SMA200", "GICS Sector": "Sector"})
+    "Above_SMA200": "> SMA200", "GICS Sector": "Sector",
+    "RS_3M": "RS 3M", "RS_vs_MA": "RS trend", "RS_x": "RS breakout"})
 
 
 def _rsi_style(v):
@@ -707,11 +752,11 @@ fmt = {"Close": "{:.2f}", "1d": "{:+.2%}", "5d": "{:+.2%}", "1m": "{:+.2%}", "RS
        "ATR": "{:.2f}", "Beta": "{:.2f}", "Sector Beta": "{:.2f}", "Beta vs Sector": "{:.2f}x",
        "CMF": "{:.2f}", "Vol vs 50d": "{:.2f}x", "vs 52w high": "{:+.1%}", "Streak": "{:+d}",
        f"SMA{trend_sma}": "{:.2f}", f"Days > SMA{trend_sma}": "{:.0f}",
-       f"Days < SMA{trend_sma}": "{:.0f}"}
+       f"Days < SMA{trend_sma}": "{:.0f}", "RS 3M": "{:+.1%}"}
 styled = (show.style.apply(_row_style, axis=1)
           .map(_rsi_style, subset=["RSI"])
           .map(_days_above_style, subset=[f"Days > SMA{trend_sma}"])
-          .map(_days_below_style, subset=[f"Days < SMA{trend_sma}"]).map(_ret_style, subset=["1d", "5d", "1m"])
+          .map(_days_below_style, subset=[f"Days < SMA{trend_sma}"]).map(_ret_style, subset=["1d", "5d", "1m", "RS 3M"])
           .format({k: v for k, v in fmt.items() if k in show.columns}))
 
 st.subheader("Signals")
@@ -732,7 +777,7 @@ if rows:
     label = f"{sel} - {show.loc[sel, 'Security']}" if "Security" in show.columns else sel
     st.subheader(label)
     try:
-        df_full, chart_source, chart_asof = get_ticker_data(sel, tickers, period)
+        df_full, chart_source, chart_asof = get_ticker_data(sel, tickers, period, rs_window, rs_ma)
     except Exception as e:
         st.error(f"Could not load chart data for {sel}: {e}")
     else:
@@ -740,8 +785,8 @@ if rows:
             st.caption(f"⚠️ Chart is from the cached snapshot ({chart_asof or 'an earlier run'}), "
                       f"limited to ~1 year of history regardless of the History length setting.")
         if overlays or panels:
-            st.plotly_chart(build_chart(df_full, sel, rsi_low, rsi_high, overlays, panels),
-                            width="stretch")
+            st.plotly_chart(build_chart(df_full, sel, rsi_low, rsi_high, overlays, panels,
+                                        rs_window, rs_ma), width="stretch")
         else:
             st.info("No overlay lines or panels selected - pick some under Chart in the sidebar.")
         st.download_button(f"📥 Download all data for {sel}",

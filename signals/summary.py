@@ -2,17 +2,21 @@
 import numpy as np
 import pandas as pd
 
-from signals.indicators import snapshot
+from signals.indicators import RS_MA_WINDOW, RS_WINDOW, snapshot
 
 CROSS_COLS = ("MACD_x", "SMA_x", "CCI_x", "VWAP_x", "Support_x", "Resistance_x", "EMA_x",
              "SMA150_x", "CMF_x", "HA_x")
 # ATR_x is deliberately excluded: it flags volatility expanding/contracting, not a
 # bullish/bearish direction, so it shouldn't move the net Bias score either way.
+# RS_x / RS_MA_x (relative strength vs SPY) are left out too for now, so adding them
+# didn't shift anyone's existing Bias results; they're screenable on their own.
 
 
 def build_table(prices: dict[str, pd.DataFrame], lookback: int = 3,
-                benchmark_close: pd.Series | None = None, trend_sma: int = 150) -> pd.DataFrame:
-    rows = {t: snapshot(df, lookback, benchmark_close, trend_sma) for t, df in prices.items()}
+                benchmark_close: pd.Series | None = None, trend_sma: int = 150,
+                rs_window: int = RS_WINDOW, rs_ma: int = RS_MA_WINDOW) -> pd.DataFrame:
+    rows = {t: snapshot(df, lookback, benchmark_close, trend_sma, rs_window, rs_ma)
+            for t, df in prices.items()}
     return pd.DataFrame.from_dict(rows, orient="index").rename_axis("Ticker")
 
 
@@ -70,6 +74,12 @@ def _summarize(row, rsi_low: float, rsi_high: float, trend_sma: int = 150) -> st
         parts.append("support breakdown")
     elif row["Support_x"] > 0:
         parts.append("bounced off support")
+    if row.get("RS_x", 0) > 0:
+        parts.append("RS vs SPY breakout")
+    elif row.get("RS_x", 0) < 0:
+        parts.append("RS vs SPY breakdown")
+    if row.get("RS_MA_x", 0):
+        parts.append(f"RS {'↑' if row['RS_MA_x'] > 0 else '↓'} its MA")
     if row["ATR_x"] > 0:
         parts.append("volatility expanding")
     elif row["ATR_x"] < 0:
@@ -138,6 +148,10 @@ PRESETS = {
     "CMF bearish cross": lambda t, lo, hi: t["CMF_x"] < 0,
     "Heikin Ashi turned up": lambda t, lo, hi: t["HA_x"] > 0,
     "Heikin Ashi turned down": lambda t, lo, hi: t["HA_x"] < 0,
+    "RS vs SPY breakout up": lambda t, lo, hi: t["RS_x"] > 0,
+    "RS vs SPY breakdown": lambda t, lo, hi: t["RS_x"] < 0,
+    "RS above its MA (outperforming SPY)": lambda t, lo, hi: t["RS_vs_MA"] > 0,
+    "RS below its MA (underperforming SPY)": lambda t, lo, hi: t["RS_vs_MA"] < 0,
 }
 
 # Groups the presets for a two-level "category -> screen" dropdown in the UI,
@@ -156,6 +170,10 @@ GROUPS: dict[str, list[str]] = {
     ],
     "Price levels": ["Resistance breakout", "Support breakdown"],
     "Volatility": ["Volatility expanding (ATR)"],
+    "Relative strength": [
+        "RS vs SPY breakout up", "RS vs SPY breakdown",
+        "RS above its MA (outperforming SPY)", "RS below its MA (underperforming SPY)",
+    ],
 }
 
 assert sorted(name for names in GROUPS.values() for name in names) == sorted(PRESETS), (
@@ -199,6 +217,12 @@ CONDITIONS = {
     "Below trend SMA for Y+ days": lambda t, lo, hi: t["SMA_hold_below"],
     "Up streak (2+ days)": lambda t, lo, hi: t["Streak"] >= 2,
     "Down streak (2+ days)": lambda t, lo, hi: t["Streak"] <= -2,
+    "RS vs SPY breakout up": lambda t, lo, hi: t["RS_x"] > 0,
+    "RS vs SPY breakdown": lambda t, lo, hi: t["RS_x"] < 0,
+    "RS above its MA (outperforming SPY)": lambda t, lo, hi: t["RS_vs_MA"] > 0,
+    "RS below its MA (underperforming SPY)": lambda t, lo, hi: t["RS_vs_MA"] < 0,
+    "RS crossed above its MA": lambda t, lo, hi: t["RS_MA_x"] > 0,
+    "RS crossed below its MA": lambda t, lo, hi: t["RS_MA_x"] < 0,
 }
 
 
